@@ -44,6 +44,43 @@
   font-size: .68rem;
   color: var(--accent-dark);
 }
+.early-badge {
+  justify-self: start;
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: .66rem;
+  font-weight: 700;
+  color: #8a3423;
+  background: #f2e0d6;
+  border: 1px solid #d9b3a3;
+}
+.early-record-banner {
+  margin-bottom: 9px;
+  padding: 7px 10px;
+  border: 1px solid #d3a878;
+  border-left: 4px solid var(--danger);
+  border-radius: 5px;
+  background: #f7ead9;
+  color: #6f3a22;
+  font-size: .78rem;
+}
+.early-record-banner strong {
+  display: inline-block;
+  margin-right: 6px;
+  letter-spacing: .08em;
+}
+.early-record-banner p {
+  margin: 2px 0 0;
+}
+.archive-note {
+  margin-bottom: 7px;
+  padding: 5px 8px;
+  border-radius: 5px;
+  background: var(--selection);
+  color: var(--accent-dark);
+  font-size: .74rem;
+}
 .review-content {
   padding: 12px;
 }
@@ -156,6 +193,24 @@
   padding-top: 3px;
   color: var(--sub);
   font-size: .74rem;
+}
+.shot-blank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 96px;
+  border: 1px dashed #b3a78f;
+  border-radius: 3px;
+  background: repeating-linear-gradient(45deg, #f1f0e6, #f1f0e6 10px, #e9e7d8 10px, #e9e7d8 20px);
+}
+.blank-note {
+  margin-top: 4px;
+  font-size: .7rem;
+  line-height: 1.4;
+  color: #7a5a34;
+}
+.exposure-tile[data-blank] .blank-note {
+  margin-bottom: 2px;
 }
 .compare-panel {
   margin-top: 11px;

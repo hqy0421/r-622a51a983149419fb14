@@ -5,7 +5,8 @@ import { recipes } from '../transition/recipes.js';
 const receiptKind = 'view-transition-ledger/take';
 const currentSchema = 1;
 const shotNames = ['before', 'middle', 'after'];
-const knownPhases = new Set(['preparing', 'update', 'ready', 'committed', 'play', 'finished']);
+const knownPhases = new Set(['preparing', 'update', 'ready', 'committed', 'play', 'finished', 'skip']);
+const knownEndings = new Set(['finished', 'incomplete', 'early']);
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const sha256 = /^[a-f0-9]{64}$/;
 
@@ -81,8 +82,12 @@ export function normalizeTake(take) {
     !anyValue(formats, context.format) || !anyValue(recipes, context.recipe) || !object(context.scroll)) {
     throw new Error('报单内的图册、方向或出样配方无效。');
   }
-  if (!['native', 'instant'].includes(result.mode) || !['finished', 'incomplete'].includes(result.ended)) {
+  if (!['native', 'instant'].includes(result.mode) || !knownEndings.has(result.ended)) {
     throw new Error('报单内的换场状态无效。');
+  }
+  if (result.ended === 'early' &&
+    (result.early !== undefined && (!object(result.early) || !Number.isFinite(result.early.requestedAt)))) {
+    throw new Error('报单内的提前结束记录不完整。');
   }
   if (!Array.isArray(take.frames) || take.frames.length > 5000 ||
     !take.frames.every(frame => object(frame) && knownPhases.has(frame.phase) &&

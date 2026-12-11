@@ -230,6 +230,10 @@ button:not(:disabled):hover, .file-button:hover {
 #run-message[data-status="pending"] {
   color: #7d5422;
 }
+#run-message[data-status="early"] {
+  color: #8a3423;
+  font-weight: 650;
+}
 #run-message[data-status="done"] {
   color: var(--accent-dark);
 }

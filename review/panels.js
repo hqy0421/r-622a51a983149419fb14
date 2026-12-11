@@ -3,9 +3,10 @@ import { comparisonNotes, comparisonSummary } from '../analysis/compare.js';
 import { endpointText, artworkFitText } from '../analysis/layout.js';
 import { legibilityText } from '../analysis/legibility.js';
 import { frameRows } from '../analysis/motion.js';
-import { describePlate, formats } from '../gallery/catalog.js';
+import { describePlate, describeView, formats } from '../gallery/catalog.js';
 import { routeLabel } from '../gallery/state.js';
-import { displayDisposition } from '../publish/gate.js';
+import { getRecipe } from '../transition/recipes.js';
+import { displayDisposition, earlyEnding } from '../publish/gate.js';
 
 export function node(tag, words, cls) {
   const element = document.createElement(tag);
@@ -28,6 +29,9 @@ function listItem(take, selected, reference) {
   button.setAttribute('aria-pressed', String(take.id === selected?.id));
   const time = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(take.created);
   button.append(node('strong', routeLabel(take.direction)), node('small', describePlate(take.context.plate) + ' · ' + time));
+  if (earlyEnding(take)) {
+    button.append(node('span', '主动提前结束', 'early-badge'));
+  }
   if (take.id === reference?.id) {
     button.append(node('span', '参考', 'archive-reference'));
   }
@@ -49,9 +53,29 @@ function metric(label, value) {
   return wrapper;
 }
 
+export function renderEarlyNotice(take) {
+  const early = earlyEnding(take);
+  if (!early) {
+    return null;
+  }
+  const banner = node('div', undefined, 'early-record-banner');
+  banner.dataset.earlyEnded = 'true';
+  banner.append(node('strong', '主动提前结束'));
+  const detail = node('p');
+  detail.textContent = '操作人在「' + getRecipe(take.context.recipe).label + '」动画自然结束前按下「结束动画」，画面已提前落位到' +
+    describeView(take.direction.to) + '。结束前确实录到的逐帧画面与截图原样保留；未采到的中途画面在下方以空格留位说明。' +
+    (take.images.before?.media && take.images.after?.media
+      ? '离场、抵达两端截图齐全，本记录可作静态对照留档。'
+      : '离场或抵达截图缺失，本记录不能作静态对照留档。');
+  banner.append(detail);
+  return banner;
+}
+
 export function renderSummary(panel, take, summary, verdict) {
+  const early = earlyEnding(take);
   const info = [
     ['方向', routeLabel(take.direction)],
+    ['结束方式', early ? '主动提前结束 · 第 ' + ms(early.requestedAt) + ' 触发' : '完整播放'],
     ['校样版宽', formats[summary.layout.to?.format]?.label ?? '—'],
     ['离场版芯', endpointText(summary.layout.from)],
     ['抵达版芯', endpointText(summary.layout.to)],
@@ -68,6 +92,9 @@ export function renderSummary(panel, take, summary, verdict) {
   card.append(...info.map(([key, value]) => metric(key, value)));
   const status = node('div', undefined, 'print-decision');
   status.dataset.status = verdict.state;
+  if (early) {
+    status.dataset.earlyEnded = 'true';
+  }
   status.append(node('strong', displayDisposition(verdict)));
   const items = node('ul');
   for (const item of verdict.disposition) {
@@ -76,7 +103,26 @@ export function renderSummary(panel, take, summary, verdict) {
   if (items.childElementCount) {
     status.append(items);
   }
-  panel.replaceChildren(card, status);
+  const children = [card, status];
+  const notice = renderEarlyNotice(take);
+  if (notice) {
+    children.unshift(notice);
+  }
+  panel.replaceChildren(...children);
+}
+
+function blankExplanation(take, key) {
+  const early = earlyEnding(take);
+  if (key === 'middle' && early) {
+    return '主动提前结束：未到中途截图的曝光时点，这一格以空格留位；结束前录到的帧仍在上方时线中。';
+  }
+  if (key === 'middle') {
+    return '本次排练没有录到中途截图，这一格以空格留位。';
+  }
+  if (early) {
+    return '主动提前结束的记录缺少这一端截图，这一格以空格留位。';
+  }
+  return '当前排练没有这张截图，这一格以空格留位。';
 }
 
 export function renderShots(panel, take, selectedFrame) {
@@ -85,10 +131,14 @@ export function renderShots(panel, take, selectedFrame) {
     ['middle', '过渡'],
     ['after', '抵达']
   ];
+  const early = earlyEnding(take);
   panel.replaceChildren(...exposures.map(([key, label]) => {
     const shot = take.images[key];
     const figure = node('figure', undefined, 'exposure-tile');
     figure.dataset.exposure = key;
+    if (!shot?.media) {
+      figure.dataset.blank = key;
+    }
     if (key === 'middle' && selectedFrame !== null) {
       figure.dataset.selected = 'true';
     }
@@ -103,10 +153,17 @@ export function renderShots(panel, take, selectedFrame) {
         image.replaceWith(node('p', '原图目前无法打开。', 'quiet'));
       }, { once: true });
       figure.append(image);
+      const caption = label + ' · ' + ms(shot.at) +
+        (key === 'middle' && early ? ' · 提前结束前录到' : '');
+      figure.append(node('figcaption', caption));
     } else {
-      figure.append(node('p', '当前排练没有这张截图。', 'quiet'));
+      const blank = node('div', undefined, 'shot-blank');
+      blank.dataset.blankSlot = key;
+      blank.setAttribute('aria-hidden', 'true');
+      figure.append(blank);
+      figure.append(node('p', blankExplanation(take, key), 'blank-note'));
+      figure.append(node('figcaption', label + ' · 空格'));
     }
-    figure.append(node('figcaption', shot?.media ? label + ' · ' + ms(shot.at) : label));
     return figure;
   }));
 }
@@ -160,7 +217,16 @@ export function renderComparison(panel, take, reference) {
     panel.replaceChildren(node('p', '选中一条排练，将它设为参考，再打开另一条。', 'quiet'));
     return;
   }
+  const children = [];
+  if (earlyEnding(reference)) {
+    const archiveNote = node('p', undefined, 'archive-note');
+    archiveNote.dataset.archive = 'static';
+    archiveNote.textContent = '参考排练是「主动提前结束」记录：两端截图齐全，按静态对照留档；' +
+      '下表只比对提前结束前实际录到的帧位，缺失的中途画面以空格为准。';
+    children.push(archiveNote);
+  }
   const flags = node('dl', undefined, 'comparison-checks');
   flags.append(...comparisonNotes(comparison).map(({ label, same }) => metric(label, same ? '相同' : '不同')));
-  panel.replaceChildren(flags, compareTable(comparison.rows));
+  children.push(flags, compareTable(comparison.rows));
+  panel.replaceChildren(...children);
 }

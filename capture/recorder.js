@@ -6,6 +6,7 @@ import { takeScreenshot } from './screenshot.js';
 export class Recorder {
   #viewport;
   #origin;
+  #plateId;
   #phase = 'preparing';
   #raf;
   #timer;
@@ -16,10 +17,12 @@ export class Recorder {
   #events = [];
   #notes = [];
   #lastFrame = null;
+  #earlyAt = null;
 
-  constructor(viewport, id, start = performance.now()) {
+  constructor(viewport, id, plateId = null, start = performance.now()) {
     this.#viewport = viewport;
     this.id = id;
+    this.#plateId = plateId;
     this.#origin = start;
   }
 
@@ -36,6 +39,24 @@ export class Recorder {
     this.#notes.push({ key, detail, at: this.elapsed() });
   }
 
+  /**
+   * Records the operator's active early-termination intent at its real time.
+   * The frame sampling phase is left untouched so frames captured in the
+   * final moments of the skipped animation keep their 'play' provenance.
+   */
+  markEarly(at = performance.now()) {
+    if (this.#earlyAt !== null) {
+      return this.#earlyAt;
+    }
+    this.#earlyAt = this.elapsed(at);
+    this.#events.push({ phase: 'skip', at: this.#earlyAt });
+    return this.#earlyAt;
+  }
+
+  get earlyAt() {
+    return this.#earlyAt;
+  }
+
   start() {
     if (this.#running) {
       return;
@@ -48,7 +69,7 @@ export class Recorder {
       const timed = this.#phase === 'ready' || this.#phase === 'committed';
       const phase = timed ? 'play' : this.#phase;
       const layers = readCompositorStyles(document.documentElement, phase);
-      const layout = measureLayout(this.#viewport);
+      const layout = measureLayout(this.#viewport, this.#plateId);
       const frame = {
         index: this.#frames.length,
         at: this.elapsed(at),
@@ -66,7 +87,7 @@ export class Recorder {
   }
 
   async still(key) {
-    const layout = measureLayout(this.#viewport);
+    const layout = measureLayout(this.#viewport, this.#plateId);
     const at = this.elapsed();
     try {
       const exposure = await takeScreenshot();

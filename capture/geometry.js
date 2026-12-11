@@ -25,9 +25,16 @@ export function intersection(rect, container) {
   return roundRect({ x, y, width: right - x, height: bottom - y });
 }
 
-export function measureLayout(viewport) {
+export function measureLayout(viewport, plateId = null) {
   const sheet = viewport.closest('[data-format]');
-  const activePlate = viewport.querySelector('[aria-pressed="true"]');
+  // A take is bound to the plate selected when the run started. Sampling uses
+  // that identity for the whole recording so a later selection (e.g. the
+  // operator picking another plate right after an early end) cannot rewrite
+  // the first take's endpoint evidence.
+  const boundPlate = plateId && /^[a-z0-9-]+$/.test(plateId)
+    ? viewport.querySelector('[data-plate="' + plateId + '"]')
+    : null;
+  const activePlate = boundPlate || viewport.querySelector('[aria-pressed="true"]');
   const art = activePlate?.querySelector('[data-art]');
   const image = art?.querySelector('img');
   const caption = activePlate?.querySelector('.plate-title');

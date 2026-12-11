@@ -11,7 +11,7 @@ import {
   node, renderHistory, renderSummary, renderShots, renderComparison,
   renderFrameSelection, renderFrameFact
 } from './review/panels.js';
-import { summarizeTake, assessPublication } from './publish/gate.js';
+import { summarizeTake, assessPublication, earlyEnding, staticComparisonReady } from './publish/gate.js';
 import { makeSheetImages } from './publish/contact-sheet.js';
 import { downloadText, formatPublication } from './publish/folio.js';
 import { decodeReceipt, encodeReceipt } from './publish/receipt.js';
@@ -77,9 +77,19 @@ function refreshControls() {
   printButton.disabled = printing || !library.active;
   saveButton.disabled = !library.active;
   replayButton.disabled = !library.active;
-  referenceButton.disabled = !library.active;
-  referenceButton.setAttribute('aria-pressed', String(Boolean(library.active && library.reference?.id === library.active.id)));
-  referenceButton.textContent = referenceButton.getAttribute('aria-pressed') === 'true' ? '取消参考' : '设为参考';
+  const activeTake = library.active;
+  const pinned = Boolean(activeTake && library.reference?.id === activeTake.id);
+  // Early-ended takes may only be archived as a static comparison when both
+  // endpoint screenshots were actually recorded. Pinned entries stay cancellable.
+  const archiveBlocked = Boolean(
+    activeTake && earlyEnding(activeTake) && !staticComparisonReady(activeTake) && !pinned
+  );
+  referenceButton.disabled = !activeTake || archiveBlocked;
+  referenceButton.title = archiveBlocked
+    ? '主动提前结束的记录需有离场、抵达两端截图，才能作为静态对照留档。'
+    : '';
+  referenceButton.setAttribute('aria-pressed', String(pinned));
+  referenceButton.textContent = pinned ? '取消参考' : '设为参考';
 }
 
 function changeFrame(index) {
@@ -137,8 +147,11 @@ async function switchView(target) {
   const direction = { from: before.view, to: target };
   const recipe = getRecipe(recipeSelect.value);
   const context = contextFromGallery(state, recipe, viewport);
+  // The run's own selection is frozen as evidence identity: later plate
+  // choices must never rewrite this take's landing measurement.
+  const runPlate = state.current.selected;
   const created = Date.now();
-  const recorder = new Recorder(viewport, id);
+  const recorder = new Recorder(viewport, id, runPlate);
   announce('录制中 · ' + routeLabel(direction), 'pending');
   refreshControls();
   try {
@@ -151,13 +164,28 @@ async function switchView(target) {
         await gallery.visibleImages();
       }
     });
+    if (!result) {
+      throw new Error('已有换场正在记录。');
+    }
     const recorded = recorder.stop();
     library.add({ ...recorded, created, direction, context, result });
-    let message = result.ended === 'finished' ? '换场完成 · ' + routeLabel(direction) : '换场中断，已保留本次记录。';
+    let message;
+    let messageStatus;
+    if (result.ended === 'early') {
+      message = '主动提前结束 · ' + routeLabel(direction) + '，已落到' + views[target].label +
+        '；结束前录到的画面已保留，中途空缺已留位说明。';
+      messageStatus = 'early';
+    } else if (result.ended === 'finished') {
+      message = '换场完成 · ' + routeLabel(direction);
+      messageStatus = 'done';
+    } else {
+      message = '换场中断，已保留本次记录。';
+      messageStatus = 'error';
+    }
     if (!library.lastSave) {
       message += ' 浏览器空间不足，报单仍可下载。';
     }
-    announce(message, result.ended === 'finished' ? 'done' : 'error');
+    announce(message, messageStatus);
   } catch (error) {
     recorder.stop();
     announce('无法保存排练 · ' + error.message, 'error');
@@ -187,7 +215,13 @@ async function downloadPublication() {
     const images = await makeSheetImages(take, ref);
     const html = formatPublication(take, summary, verdict, images);
     downloadText(html, '换场样张-' + take.id.slice(0, 8) + '.html', 'text/html;charset=utf-8');
-    announce(images.some(panel => !panel.image) ? '已下载样张，部分原图当前不可用。' : '已下载换场样张。', 'done');
+    if (images.some(panel => panel.blank)) {
+      announce('已下载样张：主动提前结束的中途空缺已用空格留位说明。', 'done');
+    } else if (images.some(panel => !panel.image)) {
+      announce('已下载样张，部分原图当前不可用。', 'done');
+    } else {
+      announce('已下载换场样张。', 'done');
+    }
   } catch (error) {
     announce('无法生成样张 · ' + error.message, 'error');
   } finally {
@@ -221,7 +255,7 @@ formatSelect.addEventListener('change', () => state.setFormat(formatSelect.value
 byId('enable-shared').addEventListener('change', event => state.setShared(event.target.checked));
 dismissButton.addEventListener('click', () => {
   if (director.skip()) {
-    announce('结束动画，等待抵达截图。', 'pending');
+    announce('已记录主动提前结束，正在落位到抵达版。', 'pending');
   }
 });
 library.addEventListener('change', event => {
@@ -236,7 +270,17 @@ history.addEventListener('click', event => {
   }
 });
 frameSelect.addEventListener('change', () => changeFrame(Number(frameSelect.value)));
-referenceButton.addEventListener('click', () => library.toggleReference());
+referenceButton.addEventListener('click', () => {
+  const take = library.active;
+  if (!take) {
+    return;
+  }
+  if (earlyEnding(take) && !staticComparisonReady(take) && library.reference?.id !== take.id) {
+    announce('该主动提前结束的记录缺少两端截图，不能作为静态对照留档。', 'error');
+    return;
+  }
+  library.toggleReference();
+});
 replayButton.addEventListener('click', replayCurrent);
 printButton.addEventListener('click', downloadPublication);
 saveButton.addEventListener('click', () => {
